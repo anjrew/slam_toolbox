@@ -26,6 +26,53 @@
 namespace laser_utils
 {
 
+// Simple corridor pattern detection: looks for two long, nearly parallel lines in the scan
+// Returns true if corridor detected, and sets corridor_angle (radians, world frame, direction along corridor)
+bool isCorridorPattern(const sensor_msgs::msg::LaserScan & scan, double &corridor_angle, double parallel_angle_thresh, double min_wall_length)
+{
+  // Convert scan to Cartesian points
+  std::vector<std::pair<double, double>> points;
+  double angle = scan.angle_min;
+  for (size_t i = 0; i < scan.ranges.size(); ++i, angle += scan.angle_increment) {
+    double r = scan.ranges[i];
+    if (std::isfinite(r) && r > 0.1 && r < scan.range_max) {
+      points.emplace_back(r * std::cos(angle), r * std::sin(angle));
+    }
+  }
+  if (points.size() < 10) return false;
+  size_t mid = points.size() / 2;
+  auto fit_line = [](const std::vector<std::pair<double, double>> &pts) {
+    double sx = 0, sy = 0, sxx = 0, sxy = 0;
+    size_t n = pts.size();
+    for (const auto &p : pts) {
+      sx += p.first;
+      sy += p.second;
+      sxx += p.first * p.first;
+      sxy += p.first * p.second;
+    }
+    double denom = n * sxx - sx * sx;
+    if (std::abs(denom) < 1e-6) return std::make_pair(0.0, 0.0);
+    double a = (n * sxy - sx * sy) / denom;
+    double b = (sy - a * sx) / n;
+    return std::make_pair(a, b); // y = a*x + b
+  };
+  auto left = std::vector<std::pair<double, double>>(points.begin(), points.begin() + mid);
+  auto right = std::vector<std::pair<double, double>>(points.begin() + mid, points.end());
+  auto [a1, b1] = fit_line(left);
+  auto [a2, b2] = fit_line(right);
+  if (std::abs(a1 - a2) > parallel_angle_thresh) return false;
+  auto line_length = [](const std::vector<std::pair<double, double>> &pts) {
+    if (pts.empty()) return 0.0;
+    double dx = pts.back().first - pts.front().first;
+    double dy = pts.back().second - pts.front().second;
+    return std::sqrt(dx*dx + dy*dy);
+  };
+  if (line_length(left) < min_wall_length || line_length(right) < min_wall_length) return false;
+  // Compute corridor direction (angle of the lines, average)
+  corridor_angle = std::atan(a1); // direction along the corridor (x axis if a1=0)
+  return true;
+}
+
 LaserMetadata::LaserMetadata()
 {
 }

@@ -32,6 +32,10 @@
 namespace laser_utils
 {
 
+// Detect if a scan matches a corridor pattern (two parallel straight walls)
+// Returns true if corridor detected, and sets corridor_angle to the direction (radians) of the corridor (along the walls)
+bool isCorridorPattern(const sensor_msgs::msg::LaserScan & scan, double &corridor_angle, double parallel_angle_thresh = 0.1, double min_wall_length = 2.0);
+
 // Convert a laser scan to a vector of readings
 inline std::vector<double> scanToReadings(
   const sensor_msgs::msg::LaserScan & scan,

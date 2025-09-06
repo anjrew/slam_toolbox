@@ -822,6 +822,10 @@ LocalizedRangeScan * SlamToolbox::addScan(
   Matrix3 covariance;
   covariance.SetToIdentity();
 
+  // Super loc: detect corridor pattern and increase covariance along corridor direction
+  double corridor_angle = 0.0;
+  bool corridor = laser_utils::isCorridorPattern(*scan, corridor_angle);
+
   if (processor_type_ == PROCESS) {
     processed = smapper_->getMapper()->Process(range_scan, &covariance);
   } else if (processor_type_ == PROCESS_FIRST_NODE) {
@@ -846,6 +850,31 @@ LocalizedRangeScan * SlamToolbox::addScan(
     RCLCPP_FATAL(get_logger(),
       "SlamToolbox: No valid processor type set! Exiting.");
     exit(-1);
+  }
+
+  // If corridor detected, increase covariance along corridor direction (trust odom more in that direction)
+  if (corridor) {
+    // Rotate covariance so x' is along corridor, y' is across
+    double c = std::cos(corridor_angle);
+    double s = std::sin(corridor_angle);
+    // Rotation matrix R
+    // R = [c -s; s c]
+    // Cov' = R^T * Cov * R
+    double cov_xx = covariance(0,0), cov_xy = covariance(0,1), cov_yy = covariance(1,1);
+    double cov_xp_xp = c*c*cov_xx + 2*c*s*cov_xy + s*s*cov_yy;
+    double cov_xp_yp = (c*-s)*cov_xx + (c*c-s*s)*cov_xy + (s*-c)*cov_yy;
+    double cov_yp_yp = s*s*cov_xx - 2*c*s*cov_xy + c*c*cov_yy;
+    // Increase variance along corridor (x')
+    cov_xp_xp *= 100.0; // Trust odom much more along corridor
+    // Rotate back
+    double cov_xx_new = c*c*cov_xp_xp + 2*c*s*cov_xp_yp + s*s*cov_yp_yp;
+    double cov_xy_new = (c*-s)*cov_xp_xp + (c*c-s*s)*cov_xp_yp + (s*-c)*cov_yp_yp;
+    double cov_yy_new = s*s*cov_xp_xp - 2*c*s*cov_xp_yp + c*c*cov_yp_yp;
+    covariance(0,0) = cov_xx_new;
+    covariance(0,1) = cov_xy_new;
+    covariance(1,0) = cov_xy_new;
+    covariance(1,1) = cov_yy_new;
+    RCLCPP_DEBUG(get_logger(), "SuperLoc: Corridor detected, increasing covariance along corridor direction");
   }
 
   // if successfully processed, create odom to map transformation
