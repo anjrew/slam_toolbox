@@ -1,2 +1,6 @@
 snap_ws/*
 .vscode/*
+
+build/
+log/
+install/
